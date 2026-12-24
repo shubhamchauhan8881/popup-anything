@@ -1,0 +1,227 @@
+# popup-anything
+
+> React library (React 18+, zero dependencies) for stacked, headless popups: modals, drawers, a responsive drawer-modal and a lightbox. Works in Next.js (App Router and Pages), Vite, Remix. Written in TypeScript, ESM only.
+
+Use this file as the complete reference. Everything an AI tool needs to install, set up and use the package is below.
+
+## Core idea (read first)
+
+- Popups are HEADLESS. You pass a React component; the library renders exactly that inside a positioned panel with a backdrop. There is NO built-in title, header, footer, body or close button. The component you pass must provide its own close button (call the injected `onClose`), or you enable backdrop / Escape closing (both ON by default).
+- ONE global stack. Every popup (modal, drawer, drawer-modal, lightbox) goes onto the same stack. A popup opened from another popup appears above it. Stacking is automatic: there are no "stacked" variants of the hooks.
+- Everything requires `<ModalProvider>` mounted once near the app root. Hooks throw an error mentioning `ModalProvider` if it is missing.
+- Popups are opened from code (event handlers, effects), not by rendering JSX. Do not render them conditionally in your tree.
+
+## Install
+
+```bash
+npm install popup-anything
+```
+
+Peer dependencies: `react >= 18`, `react-dom >= 18`.
+
+## Setup (once)
+
+```tsx
+// Next.js App Router: put this in a client component, e.g. app/providers.tsx ("use client"), then use it in app/layout.tsx.
+import { ModalProvider } from "popup-anything";
+import "popup-anything/style.css"; // required: positions and animates panels
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  return <ModalProvider>{children}</ModalProvider>;
+}
+```
+
+Import `popup-anything/style.css` exactly once (in the root layout or entry file).
+
+Any file that calls a popup hook must be a client component (`"use client"`) in Next.js, because hooks run in the browser.
+
+## Exports
+
+From `popup-anything`:
+- `ModalProvider`
+- `useModal()`, `useDrawer()`, `useDrawerModal()`
+- `usePopupStack()` (advanced: read the live stack)
+- Types: `ModalChildProps`, `ModalOptions`, `DrawerOptions`, `DrawerModalOptions`, `DrawerSide`, `PopupSize`, `PopupId`, `PopupKind`, `PopupEntry`, `ModalApi`, `DrawerApi`, `DrawerModalApi`, `LightboxImage`, `LightboxOptions`
+
+From `popup-anything/lightbox` (separate entry so it is not bundled unless used):
+- `useLightbox()`
+- Types: `LightboxApi`, `LightboxImage`, `LightboxOptions`, `RenderImageArgs`
+
+From `popup-anything/style.css`: the stylesheet.
+
+## The component you open
+
+Any React component. It receives its own props plus two injected props:
+
+```ts
+interface ModalChildProps<Result = unknown> {
+  modalId: string;                       // this popup's id
+  onClose: (result?: Result) => void;    // closes this popup; safe to call twice
+}
+```
+
+```tsx
+import type { ModalChildProps } from "popup-anything";
+
+function EditUser({ id, onClose }: { id: number } & ModalChildProps<{ saved: boolean }>) {
+  return (
+    <div className="pa-surface" style={{ padding: 24 }}>
+      <h2>Edit user {id}</h2>
+      <button onClick={() => onClose({ saved: true })}>Save</button>
+      <button onClick={() => onClose()}>Cancel</button>
+    </div>
+  );
+}
+```
+
+- The panel has NO background, border or padding. Style your root yourself, or add the class `pa-surface` for a ready-made card (background, text colour, border, radius, shadow, dark mode).
+- The type of `onClose`'s argument in your component becomes the type of the `result` in the `onClose` option of the opener.
+- `data-autofocus` on an element inside your component makes it the first focused element. Otherwise the first focusable control gets focus, else the panel.
+
+## useModal()  (always a centred modal, every screen size)
+
+```tsx
+const { openModal, closeModal, closeTopModal, closeAllModals, updateModal, isModalOpen } = useModal();
+
+const id = openModal(EditUser, {
+  props: { id: 25 },                    // REQUIRED when the component has own props; omit when it has none
+  size: "md",
+  onClose: (result) => console.log(result), // runs once, after the exit animation
+});
+```
+
+Signatures:
+- `openModal(Component, options?) => id` . `options.props` is type-checked against the component's props (minus `modalId`/`onClose`). Wrong or missing props is a TypeScript error. If the component has no own props, call `openModal(Component)` or `openModal(Component, { size: "sm" })`.
+- `closeModal(id, result?)`, `closeTopModal(result?)`, `closeAllModals()`
+- `updateModal(id, { props?, ...options })`: change options or props of a live popup without remounting.
+- `isModalOpen(id?)`: with an id, whether it is open; without, whether any modal is open.
+
+## useDrawer()  (always a drawer, from any side)
+
+```tsx
+const { openDrawer, closeDrawer, updateDrawer, isDrawerOpen } = useDrawer();
+openDrawer(Filters, { side: "left", size: "sm", props: { category: "shoes" } });
+```
+
+Extra options: `side: "left" | "right" | "top" | "bottom"` (default `"right"`), `swipeToClose` (default `true`; touch swipe towards its own edge, closes after 96px or a quick flick).
+
+Left/right drawers are full height. Top/bottom drawers are full width, height of the content, max 92% of the screen. Below 768px, left/right drawers fill the screen width. Your component should fill the panel (`height: 100%`) and scroll its own content (`overflow: auto`) for tall drawers.
+
+## useDrawerModal()  (responsive)
+
+```tsx
+const { openDrawerModal, closeDrawerModal, updateDrawerModal, isDrawerModalOpen } = useDrawerModal();
+openDrawerModal(EditAddress, { props: { id: 1 }, breakpoint: 768 });
+```
+
+Centred modal at or above `breakpoint` px (default 768), bottom drawer below it. Resizing the window while open only changes the layout; the component stays mounted, so typed form state is kept.
+
+## useLightbox()  (full-screen photo viewer)
+
+```tsx
+import { useLightbox } from "popup-anything/lightbox";
+
+const { openLightbox, closeLightbox } = useLightbox();
+openLightbox(
+  ["/a.jpg", { src: "/b.jpg", thumb: "/b-small.jpg", caption: "Kitchen", alt: "Kitchen" }],
+  { start: 1, title: "Listing photos" },
+);
+```
+
+- `openLightbox(images, options?) => id`; `images` is an array of URL strings or `LightboxImage` objects.
+- `LightboxImage`: `{ src: string; alt?: string; caption?: ReactNode; thumb?: string; width?: number; height?: number }`
+- `LightboxOptions`: `start` (index, default 0), `title`, `ariaLabel`, `thumbnails` (default true), `counter` (default true), `zoom` (default true), `closeOnBackdrop`, `closeOnEscape`, `renderImage`, `onIndexChange(index)`, `onClose()`, `className`, `testId`.
+- `renderImage({ image, index, style, className, draggable })` replaces the plain `<img>`; use it for `next/image`. You MUST apply the given `style` and `className` to the element you return, or zoom will not work.
+- Interactions: swipe, arrow keys, Home/End, `+`/`-`/`0` zoom, wheel zoom, pinch, double-tap, drag when zoomed, swipe down to close, thumbnail strip. Only the current and neighbouring photos are mounted.
+- Has its own built-in close, zoom and navigation buttons (unlike the headless popups).
+
+## Options shared by modal, drawer and drawer-modal
+
+| Option | Type | Default | Meaning |
+|---|---|---|---|
+| `props` | object | none | Props for your component; required if it has own props |
+| `size` | `"sm" \| "md" \| "lg" \| "xl" \| "full"` | `"md"` | Modal widths 400/560/720/960/full. Drawer (left/right) widths 400/640/720/960/full |
+| `width` | string | none | Any CSS width. Wins over `size` |
+| `closeOnBackdrop` | boolean | `true` | Clicking the backdrop closes (click must start and end on the backdrop) |
+| `closeOnEscape` | boolean | `true` | Escape closes the top popup only; ignored while composing text (IME) |
+| `ariaLabel` | string | none | Accessible name. Provide it, or `ariaLabelledBy` |
+| `ariaLabelledBy` | string | none | Id of an element inside your component that names the dialog |
+| `onClose` | `(result?) => void` | none | Called exactly once, after the exit animation, with the result |
+| `className` | string | none | Class on the panel (the positioned box around your component) |
+| `backdropClassName` | string | none | Class on the backdrop |
+| `testId` | string | none | `data-testid` on the panel |
+
+Drawer only: `side`, `swipeToClose`. Drawer-modal only: `breakpoint`, `swipeToClose`.
+
+## Behaviour guaranteed by the library
+
+- One stack; z-index = `calc(var(--popup-z-index, 1300) + 10 * position)`. Only the top popup reacts to Escape and backdrop clicks. Only the top backdrop is dimmed.
+- `onClose` fires once per popup for every way out (your close button, backdrop, Escape, swipe, `closeModal(id)`, `closeAllModals()`), with the result you passed (or `undefined`).
+- Portal to the end of `<body>`; nothing renders on the server or while no popup is open (SSR-safe).
+- Focus moves into the popup on open, Tab is trapped in the top popup, focus returns to the previously focused element on close.
+- Everything behind the top popup is `inert`. Add `data-popup-ignore` to an element (e.g. a toast container) to exempt it.
+- Page scroll is locked while any popup is open (iOS-safe, no layout jump) and released after the last closes.
+- Respects `prefers-reduced-motion`, safe-area insets, and the on-screen keyboard (`visualViewport`).
+- Works in React Strict Mode. Package files keep `"use client"`.
+
+## Styling
+
+- `popup-anything/style.css` only positions panels, animates them (transform and opacity) and styles the lightbox. It does not style your component.
+- CSS variables (set on `:root` or any ancestor): `--popup-backdrop` (default `rgba(26,26,26,.55)`), `--popup-backdrop-blur` (`2px`), `--popup-z-index` (`1300`), `--popup-background`, `--popup-text`, `--popup-border`, `--popup-radius` (`16px`), `--popup-shadow`. The last five style the optional `pa-surface` class.
+- Dark mode: follows the system; force with `data-popup-theme="dark"` or `"light"` on `<html>`.
+- Stable hooks for custom CSS: `[data-popup-part="backdrop"]`, `[data-popup-part="panel"]`, and on both `data-layout="center|left|right|top|bottom|lightbox"`, `data-state="open|closed"`, `data-size`. Class names start with `pa-`.
+
+## Recipes
+
+Confirm dialog (no built-in hook; build it from a modal):
+
+```tsx
+function Confirm({ message, onClose }: { message: string } & ModalChildProps<boolean>) {
+  return (
+    <div className="pa-surface" style={{ padding: 24 }}>
+      <p>{message}</p>
+      <button onClick={() => onClose(false)}>Cancel</button>
+      <button data-autofocus onClick={() => onClose(true)}>Delete</button>
+    </div>
+  );
+}
+
+function ask(openModal: ReturnType<typeof useModal>["openModal"], message: string) {
+  return new Promise<boolean>((resolve) =>
+    openModal(Confirm, { props: { message }, size: "sm", ariaLabel: "Confirm", onClose: (r) => resolve(r === true) }),
+  );
+}
+```
+
+Open a popup from inside another popup (stacks automatically): call `useModal()` / `useDrawer()` inside the opened component and open as normal.
+
+Next.js image in the lightbox:
+
+```tsx
+import Image from "next/image";
+openLightbox(photos, {
+  renderImage: ({ image, style, className }) => (
+    <Image src={image.src} alt={image.alt ?? ""} width={image.width ?? 1600} height={image.height ?? 1000}
+           style={style} className={className} draggable={false} />
+  ),
+});
+```
+
+## Common mistakes
+
+- Forgetting `<ModalProvider>` (error: "must be used inside <ModalProvider>").
+- Forgetting `import "popup-anything/style.css"`: panels will not be positioned.
+- Expecting a built-in header, title or close button on modals/drawers: there is none; add your own that calls `onClose`.
+- Using the hooks in a Next.js Server Component: add `"use client"`.
+- Passing `props` for a component without own props, or omitting `props` for one that has them (TypeScript error).
+- Calling `openModal` during render: call it from an event handler or effect.
+- Rendering your component's own `<dialog>`/overlay inside: not needed; the library supplies the dialog role, backdrop, focus handling and scroll lock.
+
+## Not included
+
+Toasts, tooltips, popovers, confirm/alert/prompt hooks, action sheets, tours. Build confirm/alert/prompt from `useModal` (see Recipes).
+
+## Links
+
+- Package: https://www.npmjs.com/package/popup-anything (after publishing)
+- Source of truth for behaviour: `README.md` and this file (`llms.txt`).

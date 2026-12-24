@@ -1,0 +1,11 @@
+node_modules
+dist
+demo-dist
+demo-dist
+*.tgz
+
+# local planning notes (contain Rentonor source) and AI tooling
+popup-anything.md
+.agents
+.claude
+skills-lock.json
